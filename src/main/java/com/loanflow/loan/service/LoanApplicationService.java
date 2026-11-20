@@ -66,6 +66,14 @@ public class LoanApplicationService {
         return toResponse(saved);
     }
 
+    @Transactional
+    public LoanApplicationResponse startReview(Long applicationId) {
+        LoanApplication application = findApplication(applicationId);
+        application.startReview();
+        LoanApplication saved = loanApplicationRepository.save(application);
+        return toResponse(saved);
+    }
+
     private LoanApplication findApplication(Long applicationId) {
         return loanApplicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("LoanApplication", applicationId));

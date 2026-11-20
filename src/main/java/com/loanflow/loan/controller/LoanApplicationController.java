@@ -25,7 +25,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
-@Tag(name = "LoanApplication", description = "대출 신청 등록·조회·취소 API")
+@Tag(name = "LoanApplication", description = "대출 신청 등록·조회·취소·심사 시작 API")
 public class LoanApplicationController {
 
     private final LoanApplicationService loanApplicationService;
@@ -85,5 +85,19 @@ public class LoanApplicationController {
     })
     public LoanApplicationResponse cancelApplication(@PathVariable Long applicationId) {
         return loanApplicationService.cancelApplication(applicationId);
+    }
+
+    @PostMapping("/loan-applications/{applicationId}/review")
+    @Operation(summary = "대출 심사 시작",
+            description = "SUBMITTED 또는 SUPPLEMENT_REQUESTED 상태의 신청을 UNDER_REVIEW로 변경합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "심사 시작 성공",
+                    content = @Content(schema = @Schema(implementation = LoanApplicationResponse.class))),
+            @ApiResponse(responseCode = "401", description = "인증 실패"),
+            @ApiResponse(responseCode = "404", description = "신청을 찾을 수 없음"),
+            @ApiResponse(responseCode = "409", description = "심사를 시작할 수 없는 상태")
+    })
+    public LoanApplicationResponse startReview(@PathVariable Long applicationId) {
+        return loanApplicationService.startReview(applicationId);
     }
 }
