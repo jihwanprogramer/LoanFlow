@@ -1,4 +1,12 @@
-﻿services:
+﻿# Secrets: copy .env.example → .env at project root (Compose loads .env automatically).
+# Required: DB_PASSWORD, RRN_ENCRYPTION_KEY, RRN_HMAC_SECRET
+#
+# Connectivity:
+#   - mysql service listens on 3306 inside the network; host maps 3307→3306
+#   - app service uses hostname "mysql" on port 3306 (SPRING_DATASOURCE_URL below)
+#   - local bootRun uses application.properties defaults → localhost:3307
+
+services:
   mysql:
     image: mysql:8.0.41
     container_name: loanflow-mysql-compose
@@ -22,6 +30,7 @@
       dockerfile: Dockerfile
     container_name: loanflow-compose-app
     environment:
+      # Inside Compose network: service name "mysql", container port 3306
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/loanflow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
