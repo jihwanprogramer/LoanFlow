@@ -30,6 +30,8 @@ services:
       dockerfile: Dockerfile
     container_name: loanflow-compose-app
     environment:
+      # Fail-closed for RRN keys (see application-prod.properties / RrnCryptoService)
+      SPRING_PROFILES_ACTIVE: prod
       # Inside Compose network: service name "mysql", container port 3306
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/loanflow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
