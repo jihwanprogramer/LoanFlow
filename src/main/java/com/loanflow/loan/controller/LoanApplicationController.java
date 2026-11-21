@@ -2,6 +2,7 @@ package com.loanflow.loan.controller;
 
 import com.loanflow.loan.dto.LoanApplicationRequest;
 import com.loanflow.loan.dto.LoanApplicationResponse;
+import com.loanflow.loan.dto.LoanReviewResultRequest;
 import com.loanflow.loan.service.LoanApplicationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -25,7 +26,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
-@Tag(name = "LoanApplication", description = "대출 신청 등록·조회·취소·심사 시작 API")
+@Tag(name = "LoanApplication", description = "대출 신청 등록·조회·취소·심사 시작·심사 결과 API")
 public class LoanApplicationController {
 
     private final LoanApplicationService loanApplicationService;
@@ -99,5 +100,22 @@ public class LoanApplicationController {
     })
     public LoanApplicationResponse startReview(@PathVariable Long applicationId) {
         return loanApplicationService.startReview(applicationId);
+    }
+
+    @PostMapping("/loan-applications/{applicationId}/result")
+    @Operation(summary = "대출 심사 결과 등록",
+            description = "UNDER_REVIEW 상태의 신청에 APPROVED, REJECTED, SUPPLEMENT_REQUESTED 결과를 등록합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "결과 등록 성공",
+                    content = @Content(schema = @Schema(implementation = LoanApplicationResponse.class))),
+            @ApiResponse(responseCode = "400", description = "요청 값 검증 실패"),
+            @ApiResponse(responseCode = "401", description = "인증 실패"),
+            @ApiResponse(responseCode = "404", description = "신청을 찾을 수 없음"),
+            @ApiResponse(responseCode = "409", description = "결과를 등록할 수 없는 상태")
+    })
+    public LoanApplicationResponse submitReviewResult(
+            @PathVariable Long applicationId,
+            @Valid @RequestBody LoanReviewResultRequest request) {
+        return loanApplicationService.submitReviewResult(applicationId, request);
     }
 }
