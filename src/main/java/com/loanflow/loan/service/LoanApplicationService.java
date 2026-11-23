@@ -61,7 +61,7 @@ public class LoanApplicationService {
 
     @Transactional
     public LoanApplicationResponse cancelApplication(Long applicationId) {
-        LoanApplication application = findApplication(applicationId);
+        LoanApplication application = findApplicationForUpdate(applicationId);
         application.cancel();
         LoanApplication saved = loanApplicationRepository.save(application);
         return toResponse(saved);
@@ -69,7 +69,7 @@ public class LoanApplicationService {
 
     @Transactional
     public LoanApplicationResponse startReview(Long applicationId) {
-        LoanApplication application = findApplication(applicationId);
+        LoanApplication application = findApplicationForUpdate(applicationId);
         application.startReview();
         LoanApplication saved = loanApplicationRepository.save(application);
         return toResponse(saved);
@@ -79,7 +79,7 @@ public class LoanApplicationService {
     public LoanApplicationResponse submitReviewResult(
             Long applicationId,
             LoanReviewResultRequest request) {
-        LoanApplication application = findApplication(applicationId);
+        LoanApplication application = findApplicationForUpdate(applicationId);
         switch (request.result()) {
             case APPROVED -> application.approve();
             case REJECTED -> application.reject();
@@ -91,6 +91,11 @@ public class LoanApplicationService {
 
     private LoanApplication findApplication(Long applicationId) {
         return loanApplicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResourceNotFoundException("LoanApplication", applicationId));
+    }
+
+    private LoanApplication findApplicationForUpdate(Long applicationId) {
+        return loanApplicationRepository.findByIdForUpdate(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("LoanApplication", applicationId));
     }
 

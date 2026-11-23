@@ -156,7 +156,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 2_000_000L, 18, "차량구입", ApplicationStatus.SUBMITTED);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
         given(loanApplicationRepository.save(any(LoanApplication.class))).willAnswer(invocation ->
                 invocation.getArgument(0));
 
@@ -173,7 +173,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 2_000_000L, 18, "차량구입", ApplicationStatus.UNDER_REVIEW);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
 
         assertThatThrownBy(() -> loanApplicationService.cancelApplication(APPLICATION_ID))
                 .isInstanceOf(InvalidStateException.class)
@@ -187,7 +187,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.UNDER_REVIEW);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
         given(loanApplicationRepository.save(any(LoanApplication.class))).willAnswer(invocation ->
                 invocation.getArgument(0));
 
@@ -205,7 +205,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.UNDER_REVIEW);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
         given(loanApplicationRepository.save(any(LoanApplication.class))).willAnswer(invocation ->
                 invocation.getArgument(0));
 
@@ -223,7 +223,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.UNDER_REVIEW);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
         given(loanApplicationRepository.save(any(LoanApplication.class))).willAnswer(invocation ->
                 invocation.getArgument(0));
 
@@ -237,7 +237,7 @@ class LoanApplicationServiceTest {
     @Test
     @DisplayName("존재하지 않는 신청에 결과를 등록하면 ResourceNotFoundException이 발생한다")
     void submitReviewResult_whenMissing_throwsNotFound() {
-        given(loanApplicationRepository.findById(999L)).willReturn(Optional.empty());
+        given(loanApplicationRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> loanApplicationService.submitReviewResult(
                 999L, new LoanReviewResultRequest(ReviewResult.APPROVED)))
@@ -253,7 +253,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.SUBMITTED);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
 
         assertThatThrownBy(() -> loanApplicationService.submitReviewResult(
                 APPLICATION_ID, new LoanReviewResultRequest(ReviewResult.APPROVED)))
@@ -268,7 +268,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.APPROVED);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
 
         assertThatThrownBy(() -> loanApplicationService.submitReviewResult(
                 APPLICATION_ID, new LoanReviewResultRequest(ReviewResult.REJECTED)))
@@ -283,7 +283,7 @@ class LoanApplicationServiceTest {
         LoanApplication application = createApplication(
                 APPLICATION_ID, customer, 4_000_000L, 24, "사업자금", ApplicationStatus.REJECTED);
 
-        given(loanApplicationRepository.findById(APPLICATION_ID)).willReturn(Optional.of(application));
+        given(loanApplicationRepository.findByIdForUpdate(APPLICATION_ID)).willReturn(Optional.of(application));
 
         assertThatThrownBy(() -> loanApplicationService.submitReviewResult(
                 APPLICATION_ID, new LoanReviewResultRequest(ReviewResult.APPROVED)))
