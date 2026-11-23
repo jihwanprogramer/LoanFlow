@@ -1,5 +1,5 @@
 ﻿# Secrets: copy .env.example → .env at project root (Compose loads .env automatically).
-# Required: DB_PASSWORD, RRN_ENCRYPTION_KEY, RRN_HMAC_SECRET
+# Required: DB_PASSWORD, RRN_ENCRYPTION_KEY, RRN_HMAC_SECRET, SECURITY_PASSWORD
 #
 # Connectivity:
 #   - mysql service listens on 3306 inside the network; host maps 3307→3306
@@ -38,6 +38,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       RRN_ENCRYPTION_KEY: ${RRN_ENCRYPTION_KEY}
       RRN_HMAC_SECRET: ${RRN_HMAC_SECRET}
+      SECURITY_PASSWORD: ${SECURITY_PASSWORD}
     ports:
       - "8081:8080"
     depends_on:
