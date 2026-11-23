@@ -8,8 +8,8 @@ Spring Boot 대출 신청 REST API. 고객 등록 → 대출 신청 → 심사 �
 
 ### Customer
 - 등록, 단건·목록 조회
-- 주민번호: HMAC 중복 검사 + AES-GCM 암호문 저장, 응답은 마스킹 (`앞6자리-*******`)
-- 동일 주민번호 재등록 → 409
+- 주민번호 (`residentRegistrationNumber`): `RrnCryptoService`로 HMAC-SHA256 중복 검사 + AES-256-GCM 암호문 저장(`residentRegistrationNumberEncrypted` / `residentRegistrationNumberHmac`), 조회 시 decrypt 후 마스킹 (`앞6자리-*******`)
+- 동일 주민번호 재등록 → 409 (`DuplicateResourceException`; UNIQUE hmac + integrity 위반 매핑)
 
 ### Loan application
 - 등록·단건 조회·고객별 목록 (고객당 다건 신청 허용)
@@ -39,19 +39,21 @@ Spring Boot 대출 신청 REST API. 고객 등록 → 대출 신청 → 심사 �
 
 ## Architecture
 
-요청 경로는 Controller → Service → Repository → DB입니다. 고객 RRN은 `RrnCryptoService`를 거치고, 대출 상태 변경은 엔티티 전이 + (해당 API만) 비관적 락을 씁니다.
+요청은 Controller → Service → Repository → DB입니다. 고객 등록/조회는 `CustomerService`가 `RrnCryptoService`(HMAC-SHA256 / AES-256-GCM)를 호출한 뒤 저장·마스킹합니다. 대출 `cancel` / `startReview` / `submitReviewResult`만 `findByIdForUpdate` 후 엔티티 상태 메서드를 적용합니다.
 
 ```mermaid
 flowchart TD
-  Client["Client (HTTP Basic)"] --> Ctrl["Controller\nCustomer / LoanApplication"]
-  Ctrl --> Svc["Service (@Transactional)"]
-  Svc --> Repo["Repository (JPA)"]
-  Repo --> DB["MySQL (local/Compose)\nor H2 (tests)"]
-
-  Svc -->|"customer RRN"| Crypto["RrnCryptoService\nHMAC + AES-GCM"]
-  Svc -->|"cancel / startReview / result"| Lock["findByIdForUpdate\nPESSIMISTIC_WRITE"]
+  Client["Client (HTTP Basic)"] --> Ctrl["Controller"]
+  Ctrl --> CustSvc["CustomerService"]
+  Ctrl --> LoanSvc["LoanApplicationService"]
+  CustSvc -->|"register/get: hmac·encrypt·decrypt"| Crypto["RrnCryptoService\nHMAC-SHA256 + AES-256-GCM"]
+  CustSvc --> CustRepo["CustomerRepository"]
+  LoanSvc -->|"cancel / startReview / submitReviewResult"| Lock["findByIdForUpdate\nPESSIMISTIC_WRITE"]
   Lock --> Entity["LoanApplication\nstatus methods"]
-  Entity --> Repo
+  LoanSvc -->|"get/register: findById / save"| LoanRepo["LoanApplicationRepository"]
+  Entity -->|"mutate then save"| LoanRepo
+  CustRepo --> DB["MySQL or H2 tests"]
+  LoanRepo --> DB
 ```
 
 ## Loan status flow
@@ -125,20 +127,20 @@ docker compose up --build
 
 | Method | Path | Success | Description |
 |--------|------|---------|-------------|
-| POST | `/api/customers` | 201 | 등록. Body: `name`, RRN (`\d{13}`), `annualIncome`, `phoneNumber`, `email` |
-| GET | `/api/customers/{customerId}` | 200 | 단건. 응답 RRN 마스킹 |
+| POST | `/api/customers` | 201 | 등록. Body: `name`, `residentRegistrationNumber` (`\d{13}`), `annualIncome`, `phoneNumber`, `email` |
+| GET | `/api/customers/{customerId}` | 200 | 단건. 응답 필드 `residentRegistrationNumber`는 마스킹 값 |
 | GET | `/api/customers?page=&size=` | 200 | 목록 페이지. `size` 최대 100 |
 
 ### Loan applications — base `/api`
 
 | Method | Path | Success | Description |
 |--------|------|---------|-------------|
-| POST | `/api/loan-applications` | 201 | 신청 등록 → `SUBMITTED` |
+| POST | `/api/loan-applications` | 201 | 신청 등록 → `SUBMITTED`. Body: `customerId`, `requestedAmount`, `loanTermMonths`, `purpose` |
 | GET | `/api/loan-applications/{applicationId}` | 200 | 단건 조회 |
 | GET | `/api/customers/{customerId}/loan-applications` | 200 | 고객별 목록 (없으면 `[]`) |
 | DELETE | `/api/loan-applications/{applicationId}` | 200 | 취소 (`SUBMITTED`만) |
 | POST | `/api/loan-applications/{applicationId}/review` | 200 | 심사 시작 → `UNDER_REVIEW` |
-| POST | `/api/loan-applications/{applicationId}/result` | 200 | 결과. Body: `{"result":"APPROVED"\|"REJECTED"\|"SUPPLEMENT_REQUESTED"}` |
+| POST | `/api/loan-applications/{applicationId}/result` | 200 | 결과. Body: `{"result":"APPROVED"\|"REJECTED"\|"SUPPLEMENT_REQUESTED"}` (`LoanReviewResultRequest.result`) |
 
 ### Errors (`ErrorResponse` JSON)
 
@@ -164,7 +166,7 @@ Profile **`test`** → H2 in-memory (`application-test.properties`). Compose/pro
 | Controller MockMvc | `CustomerControllerTest`, `LoanApplicationControllerTest` | HTTP 상태·JSON·예외 매핑 (service mock) |
 | Security | `SecurityConfigTest` | 401 / permitAll 문서 경로 |
 | API IT | `CustomerApiIntegrationTest`, `LoanApplicationApiIntegrationTest` | Controller→Service→Repository→H2 |
-| Concurrency | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | 스레드+latch로 동시 cancel/result·중복 RRN |
+| Concurrency | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | ExecutorService+CountDownLatch: approve vs reject, cancel vs startReview, duplicate cancel; 고객 동시/순차 중복 RRN |
 | Context / audit | `LoanFlowApplicationTests`, `BaseEntityAuditingTest` | 컨텍스트·감사 필드 |
 
 이 README 수정 패스에서는 테스트 스위트를 **다시 실행하지 않았습니다.** 위 명령으로 로컬에서 확인하세요.

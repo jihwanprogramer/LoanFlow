@@ -63,13 +63,15 @@ Reads and `registerApplication` still use plain `findById` / insert. After the l
 
 ---
 
-## 4. Local vs Docker DB / RRN keys (related config)
+## 4. Local vs Docker DB / RRN crypto (current implementation)
 
-**Problem.** Compose publishes MySQL as `3307:3306`, while the app container must use hostname `mysql:3306`. Early `application.properties` pointed at `localhost:3306`, which broke host `bootRun` against Compose.
+**RRN path (implemented today).** `CustomerService` → `RrnCryptoService`: HMAC-SHA256 for uniqueness (`residentRegistrationNumberHmac`, UNIQUE + `DataIntegrityViolationException` → 409), AES-256-GCM ciphertext in `residentRegistrationNumberEncrypted`, responses go through decrypt + `maskRrn`. Keys: `RRN_ENCRYPTION_KEY` (Base64 32-byte), `RRN_HMAC_SECRET` via `@Value` defaults empty.
 
-**Choice.** Local defaults → `localhost:3307` (and optional `DB_HOST`/`DB_PORT`). Compose overrides datasource URL to `mysql:3306` and sets `SPRING_PROFILES_ACTIVE=prod`. `spring.profiles.default=local` so bootRun can start without RRN keys; crypto calls fail closed instead of storing plaintext RRN. Prod/Compose require keys at startup.
+**Problem (DB connectivity).** Compose publishes MySQL as `3307:3306`, while the app container must use hostname `mysql:3306`. Early host URL on `3306` broke `bootRun` against Compose.
 
-**Outcome.** Clear split: host tools hit mapped port; containers hit the service network. Documented in `.env.example` (placeholders only).
+**Choice.** Local defaults → `jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3307}/...`, user `${DB_USERNAME:root}`, password `${DB_PASSWORD}`. Compose overrides `SPRING_DATASOURCE_*` to `mysql:3306` and sets `SPRING_PROFILES_ACTIVE=prod`. `spring.profiles.default=local`: bootRun may omit RRN keys (startup OK; crypto methods fail closed). Prod/Compose require both keys at startup (`RrnCryptoService` init).
+
+**Outcome.** Host tools use mapped `3307`; containers use the Compose network. `.env.example` lists placeholders only (Compose loads `.env`; `bootRun` does not).
 
 ---
 
