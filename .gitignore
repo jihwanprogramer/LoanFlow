@@ -49,3 +49,6 @@ out/
 
 ### Logs ###
 *.log
+loanflow-log.txt
+loanflow-log-new.txt
+loanflow-log*.txt

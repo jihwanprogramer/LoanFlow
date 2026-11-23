@@ -54,7 +54,11 @@ public class SecurityConfig {
     @Bean
     public UserDetailsService userDetailsService(
             PasswordEncoder encoder,
-            @Value("${SECURITY_PASSWORD:admin123}") String rawPassword) {
+            @Value("${SECURITY_PASSWORD}") String rawPassword) {
+        if (rawPassword == null || rawPassword.isBlank()) {
+            throw new IllegalStateException(
+                    "SECURITY_PASSWORD must be set (non-blank) for HTTP Basic admin user");
+        }
         UserDetails admin = User.builder()
                 .username("admin")
                 .password(encoder.encode(rawPassword))
