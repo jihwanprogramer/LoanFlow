@@ -10,8 +10,8 @@ public class RrnCryptoProperties {
     private final String hmacSecret;
 
     public RrnCryptoProperties(
-            @Value("${RRN_ENCRYPTION_KEY}") String encryptionKeyBase64,
-            @Value("${RRN_HMAC_SECRET}") String hmacSecret) {
+            @Value("${RRN_ENCRYPTION_KEY:}") String encryptionKeyBase64,
+            @Value("${RRN_HMAC_SECRET:}") String hmacSecret) {
         this.encryptionKeyBase64 = encryptionKeyBase64;
         this.hmacSecret = hmacSecret;
     }
@@ -22,5 +22,10 @@ public class RrnCryptoProperties {
 
     public String getHmacSecret() {
         return hmacSecret;
+    }
+
+    public boolean hasCredentials() {
+        return encryptionKeyBase64 != null && !encryptionKeyBase64.isBlank()
+                && hmacSecret != null && !hmacSecret.isBlank();
     }
 }

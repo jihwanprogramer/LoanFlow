@@ -1,6 +1,7 @@
 package com.loanflow.common.crypto;
 
 import jakarta.annotation.PostConstruct;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
@@ -24,33 +25,48 @@ public class RrnCryptoService {
     private static final String AES_ALGORITHM = "AES";
     private static final String AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding";
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final String MISSING_KEYS_MESSAGE =
+            "RRN crypto is not configured. Set RRN_ENCRYPTION_KEY and RRN_HMAC_SECRET "
+                    + "before using customer RRN operations (plaintext RRN is never stored).";
 
     private final RrnCryptoProperties properties;
+    private final Environment environment;
     private final SecureRandom secureRandom = new SecureRandom();
 
     private SecretKey aesKey;
     private byte[] hmacSecretBytes;
+    private boolean ready;
 
-    public RrnCryptoService(RrnCryptoProperties properties) {
+    public RrnCryptoService(RrnCryptoProperties properties, Environment environment) {
         this.properties = properties;
+        this.environment = environment;
     }
 
     @PostConstruct
     void init() {
+        if (!properties.hasCredentials()) {
+            if (isProdProfile()) {
+                throw new IllegalStateException(
+                        "RRN_ENCRYPTION_KEY and RRN_HMAC_SECRET are required when profile 'prod' is active");
+            }
+            // local/dev (non-prod): allow startup; crypto methods fail closed at call time
+            this.ready = false;
+            return;
+        }
+
         byte[] keyBytes = Base64.getDecoder().decode(properties.getEncryptionKeyBase64());
         if (keyBytes.length != AES_KEY_LENGTH_BYTES) {
             throw new IllegalStateException(
                     "RRN_ENCRYPTION_KEY must decode to exactly " + AES_KEY_LENGTH_BYTES + " bytes");
         }
         String hmacSecret = properties.getHmacSecret();
-        if (hmacSecret == null || hmacSecret.isBlank()) {
-            throw new IllegalStateException("RRN_HMAC_SECRET must not be blank");
-        }
         this.aesKey = new SecretKeySpec(keyBytes, AES_ALGORITHM);
         this.hmacSecretBytes = hmacSecret.getBytes(StandardCharsets.UTF_8);
+        this.ready = true;
     }
 
     public String hmac(String plainRrn) {
+        requireReady();
         try {
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(new SecretKeySpec(hmacSecretBytes, HMAC_ALGORITHM));
@@ -65,6 +81,7 @@ public class RrnCryptoService {
      * AES-256-GCM encrypt. Stored format: Base64(nonce || ciphertext+tag).
      */
     public String encrypt(String plainRrn) {
+        requireReady();
         try {
             byte[] nonce = new byte[GCM_NONCE_LENGTH_BYTES];
             secureRandom.nextBytes(nonce);
@@ -83,6 +100,7 @@ public class RrnCryptoService {
     }
 
     public String decrypt(String storedEncrypted) {
+        requireReady();
         try {
             byte[] combined = Base64.getDecoder().decode(storedEncrypted);
             if (combined.length <= GCM_NONCE_LENGTH_BYTES) {
@@ -101,5 +119,15 @@ public class RrnCryptoService {
         } catch (GeneralSecurityException | IllegalArgumentException ex) {
             throw new IllegalStateException("Failed to decrypt RRN", ex);
         }
+    }
+
+    private void requireReady() {
+        if (!ready) {
+            throw new IllegalStateException(MISSING_KEYS_MESSAGE);
+        }
+    }
+
+    private boolean isProdProfile() {
+        return environment.matchesProfiles("prod");
     }
 }
