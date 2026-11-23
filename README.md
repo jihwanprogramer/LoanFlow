@@ -1,62 +1,65 @@
 # LoanFlow
 
-Spring Boot 대출 신청 REST API. 고객 등록 → 대출 신청 → 심사 시작/결과/취소까지 HTTP로 처리합니다.
+## 소개
 
-현재 체크아웃의 컨트롤러·서비스·설정 기준입니다. `.kiro`에만 있고 코드에 없는 자동심사 엔진·대출 실행·상환은 포함하지 않습니다. 설계 메모는 [docs/TECHNICAL_DECISIONS.md](docs/TECHNICAL_DECISIONS.md)를 보세요.
+Spring Boot 기반 대출 신청 REST API입니다. 고객 등록 → 대출 신청 → 심사 시작·결과·취소까지 HTTP로 처리합니다.
 
-## Features
+현재 체크아웃의 Controller·Service·설정 파일을 기준으로 작성했습니다. `.kiro` 스펙에만 있고 코드에 없는 자동심사 엔진·대출 실행·상환은 포함하지 않습니다. 설계 메모는 [docs/TECHNICAL_DECISIONS.md](docs/TECHNICAL_DECISIONS.md)를 참고하세요.
 
-### Customer
+## 주요 기능
+
+### 고객 (Customer)
 - 등록, 단건·목록 조회
-- 주민번호 (`residentRegistrationNumber`): `RrnCryptoService`로 HMAC-SHA256 중복 검사 + AES-256-GCM 암호문 저장(`residentRegistrationNumberEncrypted` / `residentRegistrationNumberHmac`), 조회 시 decrypt 후 마스킹 (`앞6자리-*******`)
-- 동일 주민번호 재등록 → 409 (`DuplicateResourceException`; UNIQUE hmac + integrity 위반 매핑)
+- 주민번호 (`residentRegistrationNumber`): `RrnCryptoService`로 HMAC-SHA256 중복 검사 + AES-256-GCM 암호문 저장(`residentRegistrationNumberEncrypted` / `residentRegistrationNumberHmac`), 조회 시 복호화 후 마스킹 (`앞6자리-*******`)
+- 동일 주민번호 재등록 → 409 (`DuplicateResourceException`; UNIQUE hmac 및 `DataIntegrityViolationException` 매핑)
 
-### Loan application
+### 대출 신청 (Loan application)
 - 등록·단건 조회·고객별 목록 (고객당 다건 신청 허용)
 - 취소: `SUBMITTED` → `CANCELLED`
 
-### Review / status
+### 심사 / 상태 (Review / status)
 - 심사 시작: `SUBMITTED` 또는 `SUPPLEMENT_REQUESTED` → `UNDER_REVIEW`
 - 심사 결과: `UNDER_REVIEW` → `APPROVED` | `REJECTED` | `SUPPLEMENT_REQUESTED`
 - 상태 변경(`cancel` / `startReview` / `submitReviewResult`)은 행 단위 `PESSIMISTIC_WRITE` 후 엔티티 전이 규칙 적용
 
-### Cross-cutting
+### 공통
 - HTTP Basic (`admin` + `SECURITY_PASSWORD`)
 - Bean Validation, 공통 `ErrorResponse`
 - OpenAPI / Swagger UI
-- Docker Compose (MySQL + app)
+- Docker Compose (MySQL + 앱)
 
-## Tech stack
+## 기술 스택
 
-| Layer | Choice |
-|-------|--------|
-| Language | Java 17 (Gradle toolchain) |
-| Framework | Spring Boot **4.1.2** — Web MVC, Data JPA, Security, Validation |
-| API docs | springdoc OpenAPI **3.0.0** |
-| Runtime DB | MySQL **8.0.41** (Compose image), `mysql-connector-j` |
-| Test DB | H2 in-memory (`jdbc:h2:mem:testdb`, profile `test`) only |
-| Build | Gradle Wrapper |
+| 구분 | 내용 |
+|------|------|
+| 언어 | Java 17 (Gradle toolchain) |
+| 프레임워크 | Spring Boot **4.1.2** — Web MVC, Data JPA, Security, Validation |
+| API 문서 | springdoc OpenAPI **3.0.0** |
+| 런타임 DB | MySQL **8.0.41** (Compose 이미지), `mysql-connector-j` |
+| 테스트 DB | H2 in-memory (`jdbc:h2:mem:testdb`, profile `test`) 전용 |
+| 빌드 | Gradle Wrapper |
 
-## Architecture
+## 시스템 구조
 
 요청은 Controller → Service → Repository → DB입니다. 고객 등록/조회는 `CustomerService`가 `RrnCryptoService`(HMAC-SHA256 / AES-256-GCM)를 호출한 뒤 저장·마스킹합니다. 대출 `cancel` / `startReview` / `submitReviewResult`만 `findByIdForUpdate` 후 엔티티 상태 메서드를 적용합니다.
 
 ```mermaid
 flowchart TD
-  Client["Client (HTTP Basic)"] --> Ctrl["Controller"]
-  Ctrl --> CustSvc["CustomerService"]
-  Ctrl --> LoanSvc["LoanApplicationService"]
-  CustSvc -->|"register/get: hmac·encrypt·decrypt"| Crypto["RrnCryptoService\nHMAC-SHA256 + AES-256-GCM"]
-  CustSvc --> CustRepo["CustomerRepository"]
+  Client["클라이언트 (HTTP Basic)"] --> Ctrl["컨트롤러"]
+  Ctrl --> CustSvc["CustomerService\n고객 서비스"]
+  Ctrl --> LoanSvc["LoanApplicationService\n대출 서비스"]
+  CustSvc -->|"등록/조회: hmac·encrypt·decrypt"| Crypto["RrnCryptoService\nHMAC-SHA256 + AES-256-GCM"]
+  CustSvc --> CustRepo["CustomerRepository\n고객 Repository"]
   LoanSvc -->|"cancel / startReview / submitReviewResult"| Lock["findByIdForUpdate\nPESSIMISTIC_WRITE"]
-  Lock --> Entity["LoanApplication\nstatus methods"]
-  LoanSvc -->|"get/register: findById / save"| LoanRepo["LoanApplicationRepository"]
-  Entity -->|"mutate then save"| LoanRepo
-  CustRepo --> DB["MySQL or H2 tests"]
+  Lock --> Entity["LoanApplication\n상태 메서드"]
+  LoanSvc -->|"조회/등록: findById / save"| LoanRepo["LoanApplicationRepository\n대출 Repository"]
+  Entity -->|"변경 후 save"| LoanRepo
+  CustRepo --> DB["MySQL 또는 H2 테스트"]
   LoanRepo --> DB
 ```
 
-## Loan status flow
+
+## 대출 상태 흐름
 
 ```mermaid
 stateDiagram-v2
@@ -71,37 +74,39 @@ stateDiagram-v2
 
 주민번호 중복 고객만 UNIQUE로 막습니다. 고객당 대출 신청 건수 제한은 없습니다.
 
-## Run
+## 실행
 
-### 1. Prep
+### 1. 준비
 - JDK 17+
 - MySQL: Compose 사용 시 호스트 `3307` → 컨테이너 `3306`
 - Compose용으로 `.env.example` → `.env` 복사 (값은 placeholder만; 시크릿 커밋 금지)
 - Spring `bootRun`은 `.env`를 읽지 **않습니다**. Compose만 자동 로드합니다.
 
-### 2. Env vars
+### 2. 환경 변수
 
-| Name | Role |
+| 이름 | 역할 |
 |------|------|
-| `DB_PASSWORD` | MySQL password (`spring.datasource.password`) |
-| `DB_HOST` / `DB_PORT` / `DB_USERNAME` | Optional (defaults `localhost` / `3307` / `root`) |
-| `RRN_ENCRYPTION_KEY` | Base64 **32-byte** AES key. Optional on `local` (기동은 가능, 고객 RRN API는 fail-closed). Required on `prod`. |
-| `RRN_HMAC_SECRET` | HMAC secret. Same local/prod rules as encryption key. |
-| `SECURITY_PASSWORD` | HTTP Basic password for user `admin` (코드에 로컬용 기본값 있음; 실사용 시 오버라이드) |
-| `SPRING_PROFILES_ACTIVE` | Profile override (`spring.profiles.default=local`) |
+| `DB_PASSWORD` | MySQL 비밀번호 (`spring.datasource.password`) |
+| `DB_HOST` / `DB_PORT` / `DB_USERNAME` | 선택 (기본값 `localhost` / `3307` / `root`) |
+| `RRN_ENCRYPTION_KEY` | Base64 **32-byte** AES 키. `local`에서는 생략 가능(앱 기동은 가능하나, 고객 RRN API 호출 시 실패). `prod`에서는 필수. |
+| `RRN_HMAC_SECRET` | HMAC 시크릿. 암호화 키와 같은 `local` / `prod` 규칙. |
+| `SECURITY_PASSWORD` | 사용자명 `admin`의 HTTP Basic 비밀번호. **필수**(미설정·공백이면 기동 실패). 테스트 프로필은 `application-test.properties`에서 설정 |
+| `SPRING_PROFILES_ACTIVE` | 프로필 오버라이드 (`spring.profiles.default=local`) |
 
-### 3. bootRun (host → MySQL on `3307`)
+### 3. bootRun (호스트 → MySQL `3307`)
 
 ```powershell
 $env:DB_PASSWORD="..."
-$env:RRN_ENCRYPTION_KEY="..."   # customer APIs에 필요
+$env:SECURITY_PASSWORD="..."    # 필수 — HTTP Basic (admin)
+$env:RRN_ENCRYPTION_KEY="..."   # 고객 API에 필요
 $env:RRN_HMAC_SECRET="..."
 .\gradlew.bat bootRun
 ```
 
-- Default profile: `local`
+- 기본 프로필: `local`
+- `SECURITY_PASSWORD` 없으면 기동 실패 (의도된 동작). Compose는 `.env`의 동명 키를 app에 전달
 - RRN 키 없이 기동 가능; 고객 등록/조회는 crypto 호출 시 실패 (의도된 동작)
-- App port: **8080** (변경하지 않은 경우)
+- 앱 포트: **8080** (변경하지 않은 경우)
 
 ### 4. Docker Compose
 
@@ -109,69 +114,69 @@ $env:RRN_HMAC_SECRET="..."
 docker compose up --build
 ```
 
-| Service | Host access | Notes |
-|---------|-------------|--------|
-| app | `http://localhost:8081` → container `8080` | `SPRING_PROFILES_ACTIVE=prod`; RRN 키 없으면 기동 실패 |
-| mysql | `localhost:3307` | Named volume `loanflow-mysql-data` — `down -v`는 데이터 삭제 |
+| 서비스 | 호스트 접근 | 비고 |
+|--------|-------------|------|
+| app | `http://localhost:8081` → 컨테이너 `8080` | `SPRING_PROFILES_ACTIVE=prod`; RRN 키 또는 `SECURITY_PASSWORD` 없으면 기동 실패 |
+| mysql | `localhost:3307` | 볼륨 이름 `loanflow-mysql-data` — `down -v`는 데이터 삭제 |
 
-### Swagger / auth
+### Swagger / 인증
 - UI: `http://localhost:8080/swagger-ui/index.html` (Compose면 `:8081`)
 - OpenAPI JSON: `/v3/api-docs` (permitAll)
-- `/api/**`: HTTP Basic, username `admin`
+- `/api/**`: HTTP Basic, 사용자명 `admin`
 
 ## API
 
-`/api/**`는 인증 필요 (Swagger/OpenAPI 제외).
+`/api/**`는 인증이 필요합니다 (Swagger/OpenAPI 제외).
 
-### Customers — base `/api/customers`
+### 고객 — base `/api/customers`
 
-| Method | Path | Success | Description |
-|--------|------|---------|-------------|
+| 메서드 | 경로 | 성공 | 설명 |
+|--------|------|------|------|
 | POST | `/api/customers` | 201 | 등록. Body: `name`, `residentRegistrationNumber` (`\d{13}`), `annualIncome`, `phoneNumber`, `email` |
-| GET | `/api/customers/{customerId}` | 200 | 단건. 응답 필드 `residentRegistrationNumber`는 마스킹 값 |
-| GET | `/api/customers?page=&size=` | 200 | 목록 페이지. `size` 최대 100 |
+| GET | `/api/customers/{customerId}` | 200 | 단건. `residentRegistrationNumber`는 마스킹 값 |
+| GET | `/api/customers?page=&size=` | 200 | 목록 페이지(`size` 최대 100). 목록 항목의 `residentRegistrationNumber`도 마스킹 |
 
-### Loan applications — base `/api`
+### 대출 신청 — base `/api`
 
-| Method | Path | Success | Description |
-|--------|------|---------|-------------|
+| 메서드 | 경로 | 성공 | 설명 |
+|--------|------|------|------|
 | POST | `/api/loan-applications` | 201 | 신청 등록 → `SUBMITTED`. Body: `customerId`, `requestedAmount`, `loanTermMonths`, `purpose` |
 | GET | `/api/loan-applications/{applicationId}` | 200 | 단건 조회 |
-| GET | `/api/customers/{customerId}/loan-applications` | 200 | 고객별 목록 (없으면 `[]`) |
+| GET | `/api/customers/{customerId}/loan-applications` | 200 | 고객별 목록 (신청 없으면 `[]`; 고객 없으면 404) |
 | DELETE | `/api/loan-applications/{applicationId}` | 200 | 취소 (`SUBMITTED`만) |
 | POST | `/api/loan-applications/{applicationId}/review` | 200 | 심사 시작 → `UNDER_REVIEW` |
 | POST | `/api/loan-applications/{applicationId}/result` | 200 | 결과. Body: `{"result":"APPROVED"\|"REJECTED"\|"SUPPLEMENT_REQUESTED"}` (`LoanReviewResultRequest.result`) |
 
-### Errors (`ErrorResponse` JSON)
+### 오류 응답 (`ErrorResponse` JSON)
 
-| HTTP | When |
+| HTTP | 상황 |
 |------|------|
-| 400 | Validation / malformed JSON (잘못된 `ReviewResult` 포함) |
-| 401 | Basic auth 누락·실패 |
-| 404 | 없는 customer / application |
-| 409 | 중복 RRN; 잘못된 상태 전이 (`InvalidStateException`); 동시성에서 락 후 상태 검사 실패 |
-| 500 | 미처리 예외 (`local`에서 RRN 키 없이 고객 crypto 호출 포함) |
+| 400 | Bean Validation 실패 / 잘못된 JSON 본문 (허용되지 않는 `ReviewResult` 포함) |
+| 401 | HTTP Basic 인증 누락·실패 |
+| 404 | 존재하지 않는 customer / application |
+| 409 | 중복 주민번호; 잘못된 상태 전이 (`InvalidStateException`); 동시 요청에서 락 획득 후 상태 검사 실패 |
+| 500 | 미처리 예외 (`local`에서 RRN 키 없이 고객 crypto 호출 시 포함) |
 
-## Tests
+## 테스트
 
-Profile **`test`** → H2 in-memory (`application-test.properties`). Compose/prod MySQL 볼륨은 사용하지 않습니다.
+프로필 **`test`** → H2 in-memory (`application-test.properties`). Compose/운영 MySQL 볼륨은 사용하지 않습니다.
 
 ```powershell
 .\gradlew.bat test
 ```
 
-| Kind | Classes (examples) | Purpose |
-|------|--------------------|---------|
-| Unit / service | `LoanApplicationServiceTest`, `RrnCryptoServiceTest` | 전이·crypto 규칙 |
-| Controller MockMvc | `CustomerControllerTest`, `LoanApplicationControllerTest` | HTTP 상태·JSON·예외 매핑 (service mock) |
+| 종류 | 클래스 (예시) | 목적 |
+|------|---------------|------|
+| 단위 / 서비스 | `LoanApplicationServiceTest`, `RrnCryptoServiceTest` | 상태 전이·crypto 규칙 |
+| Controller MockMvc | `CustomerControllerTest`, `LoanApplicationControllerTest` | HTTP 상태·JSON·예외 매핑 (Service mock) |
 | Security | `SecurityConfigTest` | 401 / permitAll 문서 경로 |
-| API IT | `CustomerApiIntegrationTest`, `LoanApplicationApiIntegrationTest` | Controller→Service→Repository→H2 |
-| Concurrency | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | ExecutorService+CountDownLatch: approve vs reject, cancel vs startReview, duplicate cancel; 고객 동시/순차 중복 RRN |
-| Context / audit | `LoanFlowApplicationTests`, `BaseEntityAuditingTest` | 컨텍스트·감사 필드 |
+| API 통합 | `CustomerApiIntegrationTest`, `LoanApplicationApiIntegrationTest` | Controller→Service→Repository→H2 |
+| 동시성 | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | `ExecutorService` + `CountDownLatch`로 APPROVED vs REJECTED, cancel vs startReview, cancel 중복; 고객 주민번호 동시·순차 중복 |
+| 컨텍스트 / 감사 | `LoanFlowApplicationTests`, `BaseEntityAuditingTest` | 애플리케이션 컨텍스트·감사 필드 |
 
-이 README 수정 패스에서는 테스트 스위트를 **다시 실행하지 않았습니다.** 위 명령으로 로컬에서 확인하세요.
+문서만 수정하는 작업에서는 테스트 스위트를 다시 실행하지 않을 수 있습니다. 통과 여부는 위 명령으로 로컬에서 확인하세요. (개수·통과를 README에 고정 수치로 적지 않습니다.)
 
-## Project structure
+## 프로젝트 구조
 
 ```
 src/main/java/com/loanflow/
@@ -179,7 +184,7 @@ src/main/java/com/loanflow/
   loan/         controller, service, entity, dto, repository, enums
   common/       security, crypto, exception, BaseEntity
 src/main/resources/   application*.properties
-src/test/             H2-backed tests
+src/test/             H2 기반 테스트
 docker-compose.yml, Dockerfile, .env.example
 docs/TECHNICAL_DECISIONS.md
 ```
