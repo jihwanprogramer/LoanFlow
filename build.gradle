@@ -46,6 +46,10 @@ dependencies {
 	testImplementation 'net.jqwik:jqwik:1.9.0'
 	// H2 인메모리 DB (통합 테스트용)
 	testRuntimeOnly 'com.h2database:h2'
+	// MySQL Testcontainers 2.x (IT only — Boot 4.1 manages versions via BOM)
+	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+	testImplementation 'org.testcontainers:testcontainers-mysql'
 	// JUnit Platform Launcher
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	// 테스트용 Lombok
@@ -54,5 +58,13 @@ dependencies {
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		// Optional: -PexcludeTags=mysql  or  -PincludeTags=mysql
+		if (project.hasProperty('excludeTags')) {
+			excludeTags((String) project.excludeTags)
+		}
+		if (project.hasProperty('includeTags')) {
+			includeTags((String) project.includeTags)
+		}
+	}
 }

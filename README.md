@@ -36,7 +36,7 @@ Spring Boot 기반 대출 신청 REST API입니다. 고객 등록 → 대출 신
 | 프레임워크 | Spring Boot **4.1.2** — Web MVC, Data JPA, Security, Validation |
 | API 문서 | springdoc OpenAPI **3.0.0** |
 | 런타임 DB | MySQL **8.0.41** (Compose 이미지), `mysql-connector-j` |
-| 테스트 DB | H2 in-memory (`jdbc:h2:mem:testdb`, profile `test`) 전용 |
+| 테스트 DB | H2 in-memory (`jdbc:h2:mem:testdb`, profile `test`); MySQL **8.0.41** via Testcontainers (profile `mysql-it`, tag `mysql`) |
 | 빌드 | Gradle Wrapper |
 
 ## 시스템 구조
@@ -159,10 +159,16 @@ docker compose up --build
 
 ## 테스트
 
+### H2 (기본)
+
 프로필 **`test`** → H2 in-memory (`application-test.properties`). Compose/운영 MySQL 볼륨은 사용하지 않습니다.
 
 ```powershell
+# 전체 (Docker 있으면 MySQL IT도 포함)
 .\gradlew.bat test
+
+# H2만 (MySQL Testcontainers IT 제외)
+.\gradlew.bat test -PexcludeTags=mysql
 ```
 
 | 종류 | 클래스 (예시) | 목적 |
@@ -171,10 +177,32 @@ docker compose up --build
 | Controller MockMvc | `CustomerControllerTest`, `LoanApplicationControllerTest` | HTTP 상태·JSON·예외 매핑 (Service mock) |
 | Security | `SecurityConfigTest` | 401 / permitAll 문서 경로 |
 | API 통합 | `CustomerApiIntegrationTest`, `LoanApplicationApiIntegrationTest` | Controller→Service→Repository→H2 |
-| 동시성 | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | `ExecutorService` + `CountDownLatch`로 APPROVED vs REJECTED, cancel vs startReview, cancel 중복; 고객 주민번호 동시·순차 중복 |
+| 동시성 (H2) | `LoanApplicationConcurrencyTest`, `CustomerConcurrencyTest` | `ExecutorService` + `CountDownLatch`로 APPROVED vs REJECTED, cancel vs startReview, cancel 중복; 고객 주민번호 동시·순차 중복 |
 | 컨텍스트 / 감사 | `LoanFlowApplicationTests`, `BaseEntityAuditingTest` | 애플리케이션 컨텍스트·감사 필드 |
 
-문서만 수정하는 작업에서는 테스트 스위트를 다시 실행하지 않을 수 있습니다. 통과 여부는 위 명령으로 로컬에서 확인하세요. (개수·통과를 README에 고정 수치로 적지 않습니다.)
+### MySQL 8.0.41 Testcontainers (동시성 검증)
+
+프로필 **`mysql-it`**, JUnit tag **`mysql`**. 이미지 `mysql:8.0.41`, 격리 수준 **REPEATABLE-READ** (IT에서 측정). Docker Desktop 필요. **AWS/운영 DB는 사용하지 않습니다.**
+
+| 종류 | 클래스 | 목적 |
+|------|--------|------|
+| 환경 프로브 | `MysqlEnvironmentIT` | `VERSION()`, `@@transaction_isolation`, lock wait |
+| 동시성 | `LoanApplicationMysqlConcurrencyIT`, `CustomerMysqlConcurrencyIT` | H2와 동일 시나리오를 실 MySQL에서 재현 |
+| 상태·409 | `LoanApplicationMysqlStatePolicyIT`, `CustomerMysqlDuplicatePolicyIT` | 불법 전이 / 중복 RRN → HTTP 409 |
+
+```powershell
+# MySQL IT만
+.\gradlew.bat test -PincludeTags=mysql
+
+# 강제 재실행 (Gradle UP-TO-DATE 캐시 회피 — 반복 측정 시 권장)
+.\gradlew.bat test --rerun-tasks -PincludeTags=mysql
+```
+
+**Docker 없을 때:** `@MysqlIntegrationTest` → `@EnabledIf(MysqlDockerCondition#dockerAvailable)` 로 해당 클래스가 **Skip** 됩니다 (`disabled` / not executed). H2 스위트는 그대로 실행됩니다.
+
+**로컬 측정 요약 (Asia/Seoul, Desktop; AWS 아님):** H2 full `-PexcludeTags=mysql` **68/68 PASS**. MySQL concurrency + env를 `--rerun-tasks`로 3회 재실행 → 매번 `:test` 실행, success=1 / conflict=1 / lockFail=0, 중복 RRN rows=1. 상세·포트폴리오 문장은 프로젝트 스토어 보고서 `docs/loanflow-mysql-concurrency-verify.md`를 참고하세요.
+
+문서만 수정하는 작업에서는 테스트 스위트를 다시 실행하지 않을 수 있습니다. 통과 여부는 위 명령으로 로컬에서 확인하세요.
 
 ## 프로젝트 구조
 
@@ -184,7 +212,7 @@ src/main/java/com/loanflow/
   loan/         controller, service, entity, dto, repository, enums
   common/       security, crypto, exception, BaseEntity
 src/main/resources/   application*.properties
-src/test/             H2 기반 테스트
+src/test/             H2 테스트 + MySQL Testcontainers IT (tag mysql)
 docker-compose.yml, Dockerfile, .env.example
 docs/TECHNICAL_DECISIONS.md
 ```
