@@ -13,11 +13,11 @@ Notes from implementing LoanFlow’s local/test setup and loan state concurrency
 **Alternatives considered.**
 
 - Shared local MySQL with a throwaway schema: still easy to misconfigure and hit the wrong port/volume.
-- Testcontainers MySQL: closer to prod, but heavier and not wired in this project.
+- Testcontainers MySQL: closer to prod; **now wired** for a separate IT suite (see below).
 
-**Outcome.** Existing Spring Boot tests (unit slices that boot the context, MockMvc, IT, concurrency) run against an in-memory DB. Prod/Compose MySQL is not touched by `./gradlew test`.
+**Outcome.** Default / H2 suite (`@ActiveProfiles("test")`, optionally `-PexcludeTags=mysql`) still uses in-memory H2. Prod/Compose MySQL volumes are not touched by those tests.
 
-**Not verified here:** bit-for-bit lock/SQL parity between H2 and MySQL 8 under every workload.
+**MySQL Testcontainers (current).** JUnit tag `mysql`, profile `mysql-it`, image `mysql:8.0.41` via `MysqlTestcontainersSupport`. Classes: `LoanApplicationMysqlConcurrencyIT`, `CustomerMysqlConcurrencyIT`, `LoanApplicationMysqlStatePolicyIT`, `CustomerMysqlDuplicatePolicyIT`, `MysqlEnvironmentIT`. Run with `.\gradlew.bat test -PincludeTags=mysql` (Docker required; otherwise those tests Skip). Does **not** use AWS/ops DB or the Compose `loanflow-mysql-data` volume.
 
 ---
 
@@ -58,7 +58,8 @@ Reads and `registerApplication` still use plain `findById` / insert. After the l
 
 - Latches start workers together; they do **not** instrument mid-transaction overlap.
 - Winner order is nondeterministic (assert `isIn` where needed).
-- H2 `SELECT … FOR UPDATE` behavior is good enough for CI here; it is **not** a substitute for load-testing MySQL in production.
+- H2 `SELECT … FOR UPDATE` alone is not a substitute for MySQL; the same scenarios are also covered on MySQL 8.0.41 via Testcontainers ITs (`*MysqlConcurrencyIT`), which assert `lockFailures=0` separately from `InvalidStateException` conflicts.
+- Neither suite is a production load test.
 - `multipleApplicationsPerCustomer_allowed` in the loan concurrency class is a **business-rule** check (multi-apply allowed), not a concurrency race.
 
 ---
@@ -83,5 +84,6 @@ Reads and `registerApplication` still use plain `findById` / insert. After the l
 | Controller MockMvc + `@MockitoBean` | Status codes / JSON / exception mapping |
 | API IT on H2 | Full stack persistence paths |
 | Concurrency on H2 | Lock + UNIQUE behavior under threads |
+| MySQL Testcontainers IT (`tag=mysql`) | Same concurrency/state/duplicate scenarios on MySQL 8.0.41 |
 
 Controller tests mock services on purpose so they don’t duplicate service assertions. ITs do not mock services.
