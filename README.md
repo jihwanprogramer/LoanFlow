@@ -1,4 +1,4 @@
-# LoanFlow
+﻿# LoanFlow
 
 **Cursor AI Agent를 활용해 설계부터 구현, 테스트, AWS 배포까지 진행한 Spring Boot 기반 대출 신청 REST API 프로젝트입니다.**
 
@@ -28,7 +28,7 @@
 | 구분 | 내용 |
 |---|---:|
 | 개발 단계 | 5단계 |
-| 테스트 클래스 | 11개 |
+| 테스트 클래스 | H2 11개 + MySQL Testcontainers IT 5개 |
 | 주요 기술적 고려사항 | 3가지 |
 | 배포 환경 | AWS ECS Fargate |
 | 외부 접속 확인 | ALB `/health`, Swagger UI |
@@ -109,8 +109,9 @@ flowchart TD
 
 | 기술 | 사용 목적 |
 |---|---|
-| MySQL | 고객 및 대출 신청 데이터 저장 |
-| H2 | 테스트 환경 데이터베이스 |
+| MySQL | 고객 및 대출 신청 데이터 저장 (런타임 / Compose 이미지 8.0.41) |
+| H2 | 자동화 테스트 기본 DB (`test` 프로필) |
+| Testcontainers (MySQL 8.0.41) | 동시성·상태 IT용 실 MySQL (JUnit tag `mysql`) |
 
 ### Infrastructure & Tools
 
@@ -324,7 +325,9 @@ Swagger UI를 통해 API 명세를 확인하고 요청을 실행할 수 있도�
 
 기능 구현 이후 서비스 로직과 API 동작을 검증하기 위해 테스트 코드를 작성했습니다.
 
-### 테스트 구성
+### 테스트 구성 (H2)
+
+프로필 `test` → H2 in-memory. Compose/운영 MySQL 볼륨은 사용하지 않습니다.
 
 | 테스트 클래스 | 검증 내용 |
 |---|---|
@@ -340,9 +343,39 @@ Swagger UI를 통해 API 명세를 확인하고 요청을 실행할 수 있도�
 | `LoanFlowApplicationTests` | 애플리케이션 테스트 |
 | `BaseEntityAuditingTest` | 생성 및 수정 시간 관리 |
 
-**총 11개 테스트 클래스를 구성했습니다.**
+H2 스위트는 위 **11개** 테스트 클래스로 구성됩니다.
 
-테스트 환경에서는 H2 데이터베이스를 사용하고, 서비스 로직과 API, 통합 테스트를 구분하여 검증할 수 있도록 구성했습니다.
+### MySQL 8.0.41 Testcontainers (동시성·상태 검증)
+
+프로필 `mysql-it`, JUnit tag `mysql`. 이미지 `mysql:8.0.41`, 격리 수준 REPEATABLE-READ, `innodb_lock_wait_timeout=5`. Docker Desktop 필요. **AWS/운영 DB는 사용하지 않습니다.** Docker가 없으면 해당 클래스는 Skip됩니다.
+
+| 테스트 클래스 | 검증 내용 |
+|---|---|
+| `MysqlEnvironmentIT` | MySQL 버전·격리 수준·lock wait |
+| `LoanApplicationMysqlConcurrencyIT` | APPROVED∥REJECTED, cancel∥startReview, 중복 cancel |
+| `CustomerMysqlConcurrencyIT` | 동일 주민번호 동시·순차 중복 |
+| `LoanApplicationMysqlStatePolicyIT` | 불법 상태 전이 → 409 |
+| `CustomerMysqlDuplicatePolicyIT` | 중복 주민번호 → 409 |
+
+### 실행 명령
+
+```powershell
+# H2만 (MySQL Testcontainers IT 제외)
+.\gradlew.bat test --rerun-tasks -PexcludeTags=mysql
+
+# MySQL IT만
+.\gradlew.bat test --rerun-tasks -PincludeTags=mysql
+```
+
+### 로컬 실측 결과 (Asia/Seoul Desktop, AWS 아님)
+
+| 스위트 | 명령 | 결과 |
+|---|---|---|
+| H2 | `-PexcludeTags=mysql` | **68/68 PASS** |
+| MySQL IT | `-PincludeTags=mysql` × **3회** (`--rerun-tasks`) | 매회 **12/12 PASS** |
+
+동시성(JUnit XML `system-out`): `successes=1`, `conflicts=1`, **`lockFailures=0`** (3회 모두). 동일 주민번호 동시 등록 `rows=1`.  
+상세 증빙(콘솔·JUnit XML·HTML): 프로젝트 스토어 `docs/loanflow-test-evidence.md` 및 `docs/test-evidence/` (레포 외부 보관).
 
 ---
 
